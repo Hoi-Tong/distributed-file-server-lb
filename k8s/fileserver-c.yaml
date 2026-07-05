@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fileserver-c
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fileserver-c
+  template:
+    metadata:
+      labels:
+        app: fileserver-c
+    spec:
+      containers:
+        - name: fileserver
+          image: file-server:v1
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              value: "C"
+          ports:
+            - containerPort: 5000
+          volumeMounts:
+            - name: storage
+              mountPath: /app/storage
+      volumes:
+        - name: storage
+          persistentVolumeClaim:
+            claimName: shared-storage-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fileserver-c
+spec:
+  selector:
+    app: fileserver-c
+  ports:
+    - port: 5000
+      targetPort: 5000

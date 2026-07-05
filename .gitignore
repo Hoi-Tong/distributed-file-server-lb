@@ -1,0 +1,22 @@
+cat > .gitignore << 'EOF'
+# Python
+file_server/.venv/
+file_server/storage/*
+!file_server/storage/.gitkeep
+__pycache__/
+*.pyc
+
+# Compiled proxy binaries (keep source, not binaries)
+proxy/proxy_v1
+proxy/proxy_v2
+proxy/proxy_v3
+proxy/proxy_v4
+proxy/proxy
+
+# minikube / k8s local artifacts
+*.kubeconfig
+
+# OS/editor junk
+.DS_Store
+*.swp
+EOF

@@ -1,0 +1,49 @@
+services:
+  fileserver-a:
+    build: ./file_server
+    environment:
+      - INSTANCE_ID=A
+    volumes:
+      - shared_storage:/app/storage
+    networks:
+      - filenet
+
+  fileserver-b:
+    build: ./file_server
+    environment:
+      - INSTANCE_ID=B
+    volumes:
+      - shared_storage:/app/storage
+    networks:
+      - filenet
+
+  fileserver-c:
+    build: ./file_server
+    environment:
+      - INSTANCE_ID=C
+    volumes:
+      - shared_storage:/app/storage
+    networks:
+      - filenet
+
+  proxy:
+    build: ./proxy
+    ports:
+      - "8080:8080"
+    environment:
+      - BACKEND_1=fileserver-a:5000
+      - BACKEND_2=fileserver-b:5000
+      - BACKEND_3=fileserver-c:5000
+    depends_on:
+      - fileserver-a
+      - fileserver-b
+      - fileserver-c
+    networks:
+      - filenet
+
+volumes:
+  shared_storage:
+
+networks:
+  filenet:
+    driver: bridge

@@ -1,0 +1,18 @@
+fileserver:
+  image: file-server:v1
+  instances:
+    - name: "1"
+      id: "A"
+    - name: "2"
+      id: "B"
+    - name: "3"
+      id: "C"
+  port: 5000
+
+proxy:
+  image: proxy:v1
+  port: 8080
+  servicePort: 8080
+
+storage:
+  size: 1Gi

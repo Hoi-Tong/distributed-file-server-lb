@@ -1,0 +1,44 @@
+{{- range .Values.fileserver.instances }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fileserver-{{ .name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fileserver-{{ .name }}
+  template:
+    metadata:
+      labels:
+        app: fileserver-{{ .name }}
+    spec:
+      containers:
+        - name: fileserver
+          image: {{ $.Values.fileserver.image }}
+          imagePullPolicy: Never
+          env:
+            - name: INSTANCE_ID
+              value: "{{ .id }}"
+          ports:
+            - containerPort: {{ $.Values.fileserver.port }}
+          volumeMounts:
+            - name: storage
+              mountPath: /app/storage
+      volumes:
+        - name: storage
+          persistentVolumeClaim:
+            claimName: shared-storage-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fileserver-{{ .name }}
+spec:
+  selector:
+    app: fileserver-{{ .name }}
+  ports:
+    - port: {{ $.Values.fileserver.port }}
+      targetPort: {{ $.Values.fileserver.port }}
+---
+{{- end }}

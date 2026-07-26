@@ -1,0 +1,6 @@
+Your filelb chart has been deployed.
+
+Backends: {{ .Values.fileserver.instances | len }}
+Proxy image: {{ .Values.proxy.image }}
+
+Run `kubectl get pods` to check status.

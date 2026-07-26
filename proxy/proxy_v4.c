@@ -19,6 +19,8 @@
 #define HEALTH_CHECK_INTERVAL_SEC 3
 #define HEALTH_CHECK_TIMEOUT_SEC 2
 #define MAX_HOST_LEN 256
+#define METRICS_PORT 9090
+
 
 // Backend host/port pairs, loaded from environment variables at startup
 // (e.g. BACKEND_1=fileserver-a:5000). This replaces the old hardcoded
@@ -30,6 +32,8 @@ int backend_ports[NUM_BACKENDS];
 // 1 = alive, 0 = dead. Shared across threads, protected by health_lock.
 int backend_alive[NUM_BACKENDS];
 pthread_mutex_t health_lock = PTHREAD_MUTEX_INITIALIZER;
+long request_count[NUM_BACKENDS] = {0};
+pthread_mutex_t metrics_lock = PTHREAD_MUTEX_INITIALIZER;
 
 int next_backend_index = 0;
 pthread_mutex_t backend_index_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -195,6 +199,91 @@ void* health_checker_thread(void* arg) {
     return NULL;
 }
 
+
+// Builds the full Prometheus-format metrics text into the given buffer.
+void build_metrics_text(char* buf, size_t buf_size) {
+    int offset = 0;
+
+    offset += snprintf(buf + offset, buf_size - offset,
+        "# HELP backend_health Whether backend is healthy (1) or not (0)\n"
+        "# TYPE backend_health gauge\n");
+
+    for (int i = 0; i < NUM_BACKENDS; i++) {
+        pthread_mutex_lock(&health_lock);
+        int alive = backend_alive[i];
+        pthread_mutex_unlock(&health_lock);
+
+        offset += snprintf(buf + offset, buf_size - offset,
+            "backend_health{backend=\"%s:%d\"} %d\n",
+            backend_hosts[i], backend_ports[i], alive);
+    }
+
+    offset += snprintf(buf + offset, buf_size - offset,
+        "\n# HELP proxy_requests_total Total requests routed by the proxy\n"
+        "# TYPE proxy_requests_total counter\n");
+
+    for (int i = 0; i < NUM_BACKENDS; i++) {
+        pthread_mutex_lock(&metrics_lock);
+        long count = request_count[i];
+        pthread_mutex_unlock(&metrics_lock);
+
+        offset += snprintf(buf + offset, buf_size - offset,
+            "proxy_requests_total{backend=\"%s:%d\"} %ld\n",
+            backend_hosts[i], backend_ports[i], count);
+    }
+}
+
+// Runs a tiny dedicated HTTP server on METRICS_PORT, just for /metrics.
+// Separate from the main proxy since the main proxy is a raw TCP
+// forwarder and doesn't parse HTTP itself.
+void* metrics_server_thread(void* arg) {
+    (void)arg;
+
+    int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    int opt = 1;
+    setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = INADDR_ANY;
+    addr.sin_port = htons(METRICS_PORT);
+
+    bind(listen_fd, (struct sockaddr*)&addr, sizeof(addr));
+    listen(listen_fd, 10);
+
+    log_msg("Metrics endpoint listening on port %d (/metrics)", METRICS_PORT);
+
+    while (1) {
+        int client_fd = accept(listen_fd, NULL, NULL);
+        if (client_fd < 0) continue;
+
+        // We don't bother actually parsing the request path -- this
+        // endpoint only ever serves one thing, so any request gets
+        // the metrics response.
+        char discard[512];
+        read(client_fd, discard, sizeof(discard));  // drain the request
+
+        char metrics_body[4096];
+        build_metrics_text(metrics_body, sizeof(metrics_body));
+
+        char response[4608];
+        int resp_len = snprintf(response, sizeof(response),
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: text/plain; version=0.0.4\r\n"
+            "Content-Length: %zu\r\n"
+            "Connection: close\r\n"
+            "\r\n"
+            "%s",
+            strlen(metrics_body), metrics_body);
+
+        write(client_fd, response, resp_len);
+        close(client_fd);
+    }
+
+    return NULL;
+}
+
 // Returns index of next alive backend in round-robin order, or -1 if all dead
 int get_next_backend_index() {
     pthread_mutex_lock(&backend_index_lock);
@@ -269,6 +358,10 @@ void* handle_client(void* arg) {
 
     log_msg("Routing connection to backend %s:%d", host, port);
 
+    pthread_mutex_lock(&metrics_lock);
+    request_count[idx]++;
+    pthread_mutex_unlock(&metrics_lock);
+
     pthread_t client_to_backend, backend_to_client;
 
     forward_args_t* args1 = malloc(sizeof(forward_args_t));
@@ -323,6 +416,10 @@ int main() {
     pthread_t health_tid;
     pthread_create(&health_tid, NULL, health_checker_thread, NULL);
     pthread_detach(health_tid);
+    
+    pthread_t metrics_tid;
+    pthread_create(&metrics_tid, NULL, metrics_server_thread, NULL);
+    pthread_detach(metrics_tid);
 
     log_msg("Proxy listening on port %d, load balancing across %d backends", LISTEN_PORT, NUM_BACKENDS);
     log_msg("Health checks running every %d seconds", HEALTH_CHECK_INTERVAL_SEC);

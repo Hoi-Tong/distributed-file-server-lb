@@ -23,6 +23,7 @@ spec:
             {{- end }}
           ports:
             - containerPort: {{ .Values.proxy.port }}
+            - containerPort: 9090
 ---
 apiVersion: v1
 kind: Service

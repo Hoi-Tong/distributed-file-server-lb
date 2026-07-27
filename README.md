@@ -6,7 +6,7 @@ This project was built to develop and demonstrate practical skills in networking
  
 ## Why this project
  
-Most "load balancer" tutorials are toy demos with no real backend behind them. This one has a genuine use case: personal cloud file storage that I can actually use, made reliable through the same load-balancing, failover, and observability patterns used in production infrastructure. The load balancer itself — not the file server — is the core engineering focus.
+This is a personal cloud file storage that I can actually use, made reliable through the same load-balancing, failover, and observability patterns used in production infrastructure.
  
 ## Architecture
  
